@@ -16,7 +16,8 @@
   </script>
 </head>
 <body>
-  <div id="ui">
+  <video id="camVideo" class="hidden" playsinline muted autoplay></video>
+    <div id="ui">
     <div id="gestureLayer" class="hidden"></div>
     <div id="crosshair" class="hidden"></div>
     <section id="menu" class="screen">
@@ -62,6 +63,8 @@
       <div id="hint" class="hidden"></div>
       <div id="hudButtons">
         <button id="arBtn" class="hidden">Mode AR</button>
+        <button id="camBtn" class="hidden">Mode Kamera</button>
+        <button id="recenterBtn" class="hidden">Tengahkan</button>
         <button id="replaceBtn" class="hidden">Pindah Arena</button>
         <button id="aimModeBtn" class="hidden">Bidik: HP</button>
         <button id="exitBtn">Keluar</button>

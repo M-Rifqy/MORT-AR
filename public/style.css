@@ -10,7 +10,9 @@ html, body {
   touch-action: none;
 }
 
-canvas { display: block; position: fixed; inset: 0; }
+canvas { display: block; position: fixed; inset: 0; z-index: 1; }
+#camVideo { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; background: #000; }
+#ui { z-index: 2; }
 
 #ui {
   position: fixed;

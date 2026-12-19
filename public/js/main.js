@@ -266,6 +266,7 @@ function backToMenu() {
   S.mode = null;
   S.phase = 'menu';
   if (S.ar) renderer.xr.getSession()?.end();
+  if (S.cam) stopCam();
   builder.stop();
   arena.setLayouts([DEFAULT_LAYOUT, DEFAULT_LAYOUT]);
   arena.reset();
@@ -299,7 +300,7 @@ function refreshHud() {
     $('turn').style.color = S.phase === 'waitBuild' ? '#f4f4f5' : color;
     $('info').textContent =
       S.phase === 'build'
-        ? S.ar
+        ? S.ar || S.cam
           ? 'Tap area bentengmu untuk menaruh balok'
           : 'Klik area bentengmu untuk menaruh balok · seret untuk memutar kamera'
         : room;
@@ -454,7 +455,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   if (S.phase !== 'build' || S.ar || !downAt) return;
   const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
   downAt = null;
-  if (moved > 6) return;
+  if (moved > 6 || performance.now() - lastMultiTouch < 400) return;
   setPointer(e);
   if (!builder.place(raycaster)) builder.hover(raycaster);
 });
@@ -498,6 +499,8 @@ scene.add(renderer.xr.getController(0)); // arah tap layar di mode AR
 async function updateArButton() {
   const ok = !!navigator.xr && (await navigator.xr.isSessionSupported('immersive-ar').catch(() => false));
   $('arBtn').classList.toggle('hidden', !ok || S.ar);
+  camSupported = !ok && canUseCamMode();
+  $('camBtn').classList.toggle('hidden', !camSupported && !S.cam);
   showArStatus(ok);
 }
 
@@ -515,13 +518,13 @@ function showArStatus(ok) {
   } else if (!window.isSecureContext) {
     text = 'AR butuh alamat HTTPS. Buka lewat https://mort-ar.mrifqy.com.';
   } else if (isIOS) {
-    text = 'AR belum bisa di iPhone/iPad (Safari belum mendukung WebXR AR). Game tetap bisa dimainkan dalam tampilan 3D.';
+    text = 'AR asli belum bisa di iPhone/iPad (Safari belum mendukung WebXR AR). Sebagai gantinya, pakai tombol "Mode Kamera" saat bermain.';
   } else if (isAndroid && !isChrome) {
     text = 'AR: buka halaman ini di aplikasi Chrome. Browser ini (Samsung Internet, browser di dalam aplikasi, dll.) belum mendukung AR.';
   } else if (isAndroid && !navigator.xr) {
     text = 'AR: Chrome di HP ini belum mendukung WebXR. Perbarui Chrome dari Play Store.';
   } else if (isAndroid) {
-    text = 'AR belum tersedia di HP ini. Pasang atau perbarui "Google Play Services for AR" dari Play Store, lalu buka ulang di Chrome. Kalau tidak bisa dipasang, HP ini belum didukung ARCore.';
+    text = 'AR belum tersedia di HP ini (butuh "Google Play Services for AR"). Sebagai gantinya, pakai tombol "Mode Kamera" saat bermain.';
   } else {
     text = 'AR hanya tersedia di HP Android (Chrome + ARCore). Di perangkat ini game tampil dalam 3D biasa.';
     cls = '';
@@ -686,12 +689,12 @@ $('aimModeBtn').addEventListener('click', () => {
 
 const aimRay = new THREE.Raycaster();
 function phoneAimStep() {
-  const active = S.ar && placed && S.phoneAim && S.phase === 'aim' && myTurn();
+  const active = ((S.ar && placed) || S.cam) && S.phoneAim && S.phase === 'aim' && myTurn();
   $('crosshair').classList.toggle('hidden', !active);
   $('yaw').disabled = active || !(S.phase === 'aim' && myTurn());
   if (!active) return;
 
-  const m = renderer.xr.getCamera().matrixWorld;
+  const m = S.ar ? renderer.xr.getCamera().matrixWorld : camera.matrixWorld;
   const origin = new THREE.Vector3().setFromMatrixPosition(m);
   const dir = new THREE.Vector3(0, 0, -1).transformDirection(m);
   aimRay.set(origin, dir);
@@ -749,6 +752,199 @@ gl.addEventListener('touchend', (e) => {
   if (e.touches.length < 2) gesture = null;
 });
 
+// ---------- Mode Kamera (cadangan untuk HP tanpa ARCore) ----------
+// Kamera belakang jadi latar, arena digambar di atasnya. Giroskop memutar kamera virtual,
+// jadi memiringkan/memutar HP sama dengan melihat ke sekeliling arena. Arena tidak menempel
+// di meja sungguhan (itu butuh ARCore), tapi pengalamannya mirip AR.
+let camSupported = false;
+let camStream = null;
+let gyro = null; // { alpha, beta, gamma } terakhir, dalam radian
+let gyroSeenAt = 0;
+let camZoom = 1;
+const camPan = new THREE.Vector3();
+let camYawOffset = null; // diisi ulang tiap kali "Tengahkan"
+let camTeam = null;
+const camQ = new THREE.Quaternion();
+const camEuler = new THREE.Euler();
+const Q_SCREEN = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)); // kamera melihat keluar dari belakang HP
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+
+function canUseCamMode() {
+  const touch = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
+  return touch && window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
+}
+
+function onDeviceOrientation(e) {
+  if (e.alpha == null && e.beta == null) return;
+  const d = Math.PI / 180;
+  gyro = { alpha: (e.alpha || 0) * d, beta: (e.beta || 0) * d, gamma: (e.gamma || 0) * d };
+  gyroSeenAt = performance.now();
+}
+
+function deviceQuaternion(out) {
+  const orient = ((screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI) / 180;
+  camEuler.set(gyro.beta, gyro.alpha, -gyro.gamma, 'YXZ');
+  out.setFromEuler(camEuler);
+  out.multiply(Q_SCREEN);
+  out.multiply(new THREE.Quaternion().setFromAxisAngle(Z_AXIS, -orient));
+  return out;
+}
+
+// sudut hadap (di sumbu Y) dari sebuah orientasi; kalau HP menghadap lurus ke bawah, pakai arah atas HP
+function headingOf(q) {
+  const f = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+  if (Math.hypot(f.x, f.z) < 0.35) f.copy(new THREE.Vector3(0, 1, 0).applyQuaternion(q));
+  return Math.atan2(-f.x, -f.z);
+}
+
+function camView() {
+  const team = viewTeam();
+  const s = team === 0 ? 1 : -1;
+  const build = S.phase === 'build' || S.phase === 'waitBuild';
+  const focus = new THREE.Vector3(0, build ? 0 : 1, build ? 5.5 * s : 0);
+  const offset = build ? new THREE.Vector3(0, 14, 15 * s) : new THREE.Vector3(0, 13, 24 * s);
+  const pos = focus.clone().addScaledVector(offset, camZoom).add(camPan);
+  return { team, focus: focus.add(camPan), pos };
+}
+
+function recenterCam() {
+  camYawOffset = null;
+  camPan.set(0, 0, 0);
+}
+
+function camStep() {
+  const v = camView();
+  if (camTeam !== v.team) {
+    camTeam = v.team;
+    recenterCam();
+  }
+  camera.position.copy(v.pos);
+  const gyroLive = gyro && performance.now() - gyroSeenAt < 1500;
+  if (!gyroLive) {
+    camera.lookAt(v.focus);
+    return;
+  }
+  deviceQuaternion(camQ);
+  if (camYawOffset === null) {
+    const dir = v.focus.clone().sub(v.pos);
+    camYawOffset = Math.atan2(-dir.x, -dir.z) - headingOf(camQ);
+  }
+  camera.quaternion.setFromAxisAngle(Y_AXIS, camYawOffset).multiply(camQ);
+}
+
+async function startCam() {
+  // iPhone: izin sensor gerak harus diminta langsung dari tap tombol
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      await DeviceOrientationEvent.requestPermission();
+    }
+  } catch (e) {
+    console.warn('izin sensor gerak ditolak', e);
+  }
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false,
+    });
+  } catch (e) {
+    const denied = e?.name === 'NotAllowedError' || e?.name === 'SecurityError';
+    toast(
+      denied
+        ? 'Kamera ditolak. Izinkan kamera untuk situs ini (ikon di samping alamat > Izin > Kamera), lalu coba lagi.'
+        : `Kamera tidak bisa dibuka. (${e?.name || 'Error'}: ${e?.message || e})`,
+      8000,
+    );
+    return;
+  }
+  const video = $('camVideo');
+  video.srcObject = camStream;
+  video.classList.remove('hidden');
+  video.play().catch(() => {});
+
+  S.cam = true;
+  scene.background = null;
+  renderer.setClearColor(0x000000, 0);
+  table.visible = false;
+  controls.enabled = false;
+  camZoom = innerWidth < innerHeight ? 1.9 : 1.2; // layar berdiri: mundur supaya kamera di belakangnya kelihatan
+  camTeam = null;
+  recenterCam();
+  addEventListener('deviceorientation', onDeviceOrientation);
+
+  $('camBtn').textContent = 'Tutup Kamera';
+  $('arBtn').classList.add('hidden');
+  $('recenterBtn').classList.remove('hidden');
+  $('aimModeBtn').classList.remove('hidden');
+  refreshHud();
+  setTimeout(() => {
+    if (!S.cam) return;
+    if (gyro && performance.now() - gyroSeenAt < 1500) {
+      toast('Miringkan dan putar HP untuk melihat sekeliling. Cubit dua jari untuk zoom, geser dua jari untuk memindahkan.', 6000);
+    } else {
+      toast('Sensor gerak tidak terbaca, jadi tampilan tidak mengikuti gerakan HP. Cubit dua jari untuk zoom.', 6000);
+    }
+  }, 1200);
+}
+
+function stopCam() {
+  S.cam = false;
+  removeEventListener('deviceorientation', onDeviceOrientation);
+  gyro = null;
+  camStream?.getTracks().forEach((t) => t.stop());
+  camStream = null;
+  const video = $('camVideo');
+  video.srcObject = null;
+  video.classList.add('hidden');
+  scene.background = BG;
+  table.visible = true;
+  controls.enabled = true;
+  $('camBtn').textContent = 'Mode Kamera';
+  $('recenterBtn').classList.add('hidden');
+  $('aimModeBtn').classList.add('hidden');
+  $('crosshair').classList.add('hidden');
+  if (S.phase === 'build') setBuildCamera(S.turn);
+  else setViewCamera(viewTeam());
+  updateArButton();
+  refreshHud();
+}
+
+$('camBtn').addEventListener('click', () => (S.cam ? stopCam() : startCam()));
+$('recenterBtn').addEventListener('click', () => {
+  recenterCam();
+  toast('Arena ditengahkan ke arah HP sekarang.');
+});
+
+// gestur dua jari di Mode Kamera: cubit = zoom, geser = pindahkan arena
+let camGesture = null;
+const touchMid = (t) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
+renderer.domElement.addEventListener('touchstart', (e) => {
+  if (!S.cam || e.touches.length !== 2) return;
+  camGesture = { dist: touchInfo(e.touches).dist, zoom: camZoom, mid: touchMid(e.touches) };
+  lastMultiTouch = performance.now();
+});
+renderer.domElement.addEventListener('touchmove', (e) => {
+  if (!S.cam || !camGesture || e.touches.length !== 2) return;
+  e.preventDefault();
+  const now = touchInfo(e.touches);
+  camZoom = Math.min(3, Math.max(0.45, camGesture.zoom * (camGesture.dist / now.dist)));
+  const mid = touchMid(e.touches);
+  const dx = mid.x - camGesture.mid.x;
+  const dy = mid.y - camGesture.mid.y;
+  camGesture.mid = mid;
+  // geser sejajar meja, mengikuti arah pandang kamera
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion).setY(0).normalize();
+  const fwd = new THREE.Vector3(right.z, 0, -right.x);
+  const k = 0.035 * camZoom;
+  camPan.addScaledVector(right, -dx * k).addScaledVector(fwd, dy * k);
+  if (camPan.length() > 14) camPan.setLength(14);
+  lastMultiTouch = performance.now();
+}, { passive: false });
+renderer.domElement.addEventListener('touchend', (e) => {
+  if (camGesture) lastMultiTouch = performance.now();
+  if (e.touches.length < 2) camGesture = null;
+});
+
 function hint(text) {
   $('hint').textContent = text || '';
   $('hint').classList.toggle('hidden', !text);
@@ -772,7 +968,10 @@ renderer.setAnimationLoop((_, frame) => {
     }
   }
   if (S.ar) phoneAimStep();
-  else controls.update();
+  else if (S.cam) {
+    camStep();
+    phoneAimStep();
+  } else controls.update();
   renderer.render(scene, camera);
 });
 
@@ -791,4 +990,4 @@ updateArButton();
 wakeServer();
 
 // untuk debugging dari console browser
-window.__perang = { S, arena, camera, builder };
+window.__perang = { S, arena, camera, builder, startCam, stopCam };

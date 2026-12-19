@@ -62,6 +62,9 @@ Karena Vercel memakai HTTPS, mode AR langsung bisa dibuka di HP Android tanpa pe
   main di meja yang sama atau di tempat yang berbeda.
 - **Mode AR**: tombolnya muncul di HP Android yang mendukung ARCore (Chrome). Arahkan kamera ke
   meja, lalu tap untuk menaruh arena (ukuran sekitar 30 x 60 cm).
+- **Mode Kamera**: cadangan untuk HP tanpa ARCore dan iPhone. Kamera belakang jadi latar dan arena
+  tampil di atasnya, mengikuti gerakan HP lewat giroskop. Arena tidak menempel di meja sungguhan.
+  Menu menampilkan status AR, jadi pemain tahu mode mana yang tersedia di HP-nya.
 
 ## Main AR di HP
 
@@ -102,6 +105,17 @@ Sebelum perang, setiap pemain membangun bentengnya sendiri di mana saja di separ
   (balok atau raja lawan) dan meriam otomatis berputar ke sana. Sudut dan kekuatan tetap diatur dengan slider.
   Kamu bisa berjalan mengelilingi meja untuk mendapat sudut pandang yang lebih jelas.
   Tombol **Bidik: HP / Slider** untuk kembali ke slider arah.
+
+## Kontrol di Mode Kamera
+
+- **Lihat sekeliling**: miringkan dan putar HP. Saat mode dibuka, arah HP saat itu dianggap
+  menghadap arena. Tombol **Tengahkan** mengatur ulang arah itu dan membatalkan geseran.
+- **Zoom dan geser**: cubit dua jari untuk zoom, geser dua jari untuk memindahkan arena.
+- **Bangun**: tap area benteng untuk menaruh balok, sama seperti di layar biasa.
+- **Bidik dengan HP**: sama seperti di mode AR, tanda **+** di tengah layar memutar meriam ke sasaran.
+- Di mode 1 HP, sudut pandang pindah ke sisi pemain yang sedang giliran dan otomatis ditengahkan.
+- Di iPhone, Safari meminta izin sensor gerak sekali. Kalau sensor tidak terbaca, tampilan diam
+  menghadap arena dan tetap bisa di-zoom.
 
 ## Aturan
 
