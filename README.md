@@ -36,12 +36,15 @@ HP dan laptop harus berada di Wi-Fi yang sama.
 
 ## Membangun benteng
 
-Sebelum perang, setiap pemain membangun bentengnya sendiri di area bertanda di sisinya.
+Sebelum perang, setiap pemain membangun bentengnya sendiri di mana saja di separuh papan miliknya
+(kecuali sedikit jarak dari garis tengah).
 
-- Jatah: **16 balok**, **4 papan**, dan **1 raja** (wajib).
+- Jatah: **16 balok**, **4 papan**, **1 raja**, dan **1 meriam**. Raja dan meriam wajib ditaruh.
+- **Meriam** boleh ditaruh di mana saja di papan yang kosong, tapi tidak boleh di atas balok dan tidak boleh ditumpuki.
+  Jangan menutupi depan meriammu sendiri, karena bola bisa menabrak bentengmu.
 - Klik atau tap area benteng untuk menaruh. Balok selalu mendarat di atas balok tertinggi di
   bawahnya, jadi klik di atas balok berarti menumpuk, dan klik di sisinya menaruh di sebelahnya.
-- Seret untuk memutar kamera. Tombol keyboard: `1` `2` `3` memilih balok/papan/raja, `R` memutar papan, `Ctrl+Z` undo.
+- Seret untuk memutar kamera. Tombol keyboard: `1` `2` `3` `4` memilih balok/papan/raja/meriam, `R` memutar papan, `Ctrl+Z` undo.
 - Tombol **Bawaan** memuat benteng contoh.
 - Saat menekan **Siap Perang!**, benteng diuji dengan fisika. Kalau rajanya jatuh sendiri, kamu harus memperbaikinya dulu.
 - Mode 1 HP: Biru membangun dulu, lalu Merah, dan benteng Biru disembunyikan.
@@ -50,9 +53,20 @@ Sebelum perang, setiap pemain membangun bentengnya sendiri di area bertanda di s
   kembali ke fase membangun dengan rancangan terakhir.
 - Di mode AR, taruh arena dulu, lalu tap area benteng untuk menaruh balok.
 
+## Kontrol di mode AR
+
+- **Taruh arena**: arahkan kamera ke meja, lalu tap. Tombol **Pindah Arena** untuk menaruh ulang.
+- **Ukuran dan arah arena**: cubit dua jari untuk memperbesar/memperkecil (0,4 sampai 3 kali),
+  putar dua jari untuk memutar arena.
+- **Bidik dengan HP**: saat giliranmu, tanda **+** muncul di tengah layar. Arahkan ke sasaran
+  (balok atau raja lawan) dan meriam otomatis berputar ke sana. Sudut dan kekuatan tetap diatur dengan slider.
+  Kamu bisa berjalan mengelilingi meja untuk mendapat sudut pandang yang lebih jelas.
+  Tombol **Bidik: HP / Slider** untuk kembali ke slider arah.
+
 ## Aturan
 
 - Raja kalah kalau turun jauh dari posisi awalnya, terguling lebih dari 50°, atau jatuh dari papan.
+- Arah meriam bisa diputar sampai 60° ke kiri atau kanan.
 - Garis putus-putus hanya menunjukkan 40% awal lintasan, jadi tetap perlu perkiraan sendiri.
 - Kalau satu tembakan menjatuhkan kedua raja, penembak yang menang.
 - Di ronde berikutnya, pemain yang kalah menembak duluan.
@@ -78,6 +92,7 @@ public/js/net.js   klien WebSocket
 
 - Jenis peluru: bom, peluru pantul, peluru es.
 - Angin yang berubah tiap giliran.
+- Menggeser arena di AR dengan seret satu jari (sekarang lewat tombol Pindah Arena).
 - Shared anchor supaya dua HP melihat arena di titik meja yang persis sama.
 
 ## Ide-ide game

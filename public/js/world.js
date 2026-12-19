@@ -9,7 +9,6 @@ export const TEAM_NAMES = ['Biru', 'Merah'];
 const STEP = 1 / 60;
 const GRAVITY = 20;
 const FORT_Z = 8; // jarak pusat benteng dari tengah arena
-const CANNON_Z = 3.5; // jarak meriam dari tengah arena
 const BALL_MASS = 2.5;
 const BOARD = { w: 12, l: 24 }; // lebar (x) dan panjang (z) papan
 
@@ -24,11 +23,15 @@ export const DEFAULT_LAYOUT = [
   // tiang dan raja
   { kind: 'cube', p: [0, 0.5, 1.5], r: 0 },
   { kind: 'king', p: [0, 1.5, 1.5], r: 0 },
+  // meriam di depan tembok
+  { kind: 'cannon', p: [0, 0, -4.5], r: 0 },
 ];
 
 // Jatah balok saat membangun, dan area tempat boleh membangun (koordinat lokal tim).
-export const BUDGET = { cube: 16, plank: 4, king: 1 };
-export const BUILD_ZONE = { x: 5.5, zMin: -3.5, zMax: 3.5, maxHeight: 7 };
+// Area bangun = seluruh separuh papan milik tim, kecuali sedikit jarak dari garis tengah.
+export const BUDGET = { cube: 16, plank: 4, king: 1, cannon: 1 };
+export const BUILD_ZONE = { x: 5.5, zMin: -7.5, zMax: 3.5, maxHeight: 7 };
+const CANNON_HALF = [1, 0.6, 1]; // tapak meriam: tidak boleh ditumpuki balok
 
 const SHAPES = {
   cube: { mass: 1, half: [0.5, 0.5, 0.5], shape: () => new CANNON.Box(new CANNON.Vec3(0.5, 0.5, 0.5)), geo: () => new THREE.BoxGeometry(1, 1, 1) },
@@ -40,6 +43,7 @@ const deg = (d) => (d * Math.PI) / 180;
 
 // Setengah ukuran balok (x, y, z) setelah diputar.
 export function halfExtents(kind, r = 0) {
+  if (kind === 'cannon') return CANNON_HALF;
   const [hx, hy, hz] = SHAPES[kind].half;
   return r ? [hz, hy, hx] : [hx, hy, hz];
 }
@@ -52,7 +56,31 @@ export function fromArena(team, [x, y, z]) {
   return team === 0 ? [x, y, z - FORT_Z] : [-x, y, -FORT_Z - z];
 }
 
+// Meriam: alas + laras yang bisa diputar (pivot). Laras awalnya menghadap musuh.
+export function cannonMesh(team) {
+  const group = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.8, 0.5, 20), new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.6 }));
+  base.position.y = 0.25;
+  base.castShadow = true;
+  group.add(base);
+
+  const pivot = new THREE.Group();
+  pivot.position.y = 0.7;
+  const barrel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.22, 0.3, 1.6, 16),
+    new THREE.MeshStandardMaterial({ color: TEAM_COLORS[team], metalness: 0.3, roughness: 0.4 }),
+  );
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.z = 0.8;
+  barrel.castShadow = true;
+  pivot.add(barrel);
+  pivot.rotation.y = team === 0 ? Math.PI : 0;
+  group.add(pivot);
+  return { group, pivot };
+}
+
 export function pieceMesh(kind, team) {
+  if (kind === 'cannon') return cannonMesh(team).group;
   let material;
   if (kind === 'king') {
     material = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.5, roughness: 0.3, emissive: 0x3a2a00 });
@@ -108,6 +136,7 @@ export function testLayout(layout) {
   let king = null;
   let startY = 0;
   for (const item of layout) {
+    if (item.kind === 'cannon') continue;
     const body = makeBody(item.kind, 0, item);
     world.addBody(body);
     if (item.kind === 'king') {
@@ -162,22 +191,7 @@ export class Arena {
 
   _buildCannon(team) {
     const color = TEAM_COLORS[team];
-    const group = new THREE.Group();
-    group.position.set(0, 0, team === 0 ? CANNON_Z : -CANNON_Z);
-
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.8, 0.5, 20), new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.6 }));
-    base.position.y = 0.25;
-    base.castShadow = true;
-    group.add(base);
-
-    const pivot = new THREE.Group();
-    pivot.position.y = 0.7;
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 1.6, 16), new THREE.MeshStandardMaterial({ color, metalness: 0.3, roughness: 0.4 }));
-    barrel.rotation.x = Math.PI / 2;
-    barrel.position.z = 0.8;
-    barrel.castShadow = true;
-    pivot.add(barrel);
-    group.add(pivot);
+    const { group, pivot } = cannonMesh(team);
     this.root.add(group);
 
     // garis prediksi lintasan
@@ -205,11 +219,20 @@ export class Arena {
     this.kings = [null, null];
   }
 
+  setCannonsVisible(v) {
+    for (const c of this.cannons) c.group.visible = v;
+  }
+
   reset() {
     this.clearForts();
     for (let team = 0; team < 2; team++) {
-      for (const item of this.layouts[team]) this._addEntity(team, item);
+      const layout = this.layouts[team];
+      const cannon = layout.find((i) => i.kind === 'cannon') || DEFAULT_LAYOUT.find((i) => i.kind === 'cannon');
+      const [cx, , cz] = toArena(team, cannon.p);
+      this.cannons[team].group.position.set(cx, 0, cz);
+      for (const item of layout) if (item.kind !== 'cannon') this._addEntity(team, item);
     }
+    this.setCannonsVisible(true);
     // biarkan tumpukan balok mengendap dulu, lalu bekukan
     for (let i = 0; i < 120; i++) this.world.step(STEP);
     this.freeze();

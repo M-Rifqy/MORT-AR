@@ -179,6 +179,26 @@ details ul { padding-left: 18px; margin: 8px 0 0; }
 #buildPanel .piece b { color: #facc15; margin-left: 4px; }
 #buildPanel .piece.active { border-color: #facc15; background: #3a3520; }
 
+#gestureLayer { position: absolute; inset: 0; touch-action: none; }
+
+#crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 34px;
+  height: 34px;
+  transform: translate(-50%, -50%);
+  pointer-events: none !important;
+}
+#crosshair::before, #crosshair::after {
+  content: "";
+  position: absolute;
+  background: #facc15;
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.8);
+}
+#crosshair::before { left: 16px; top: 0; width: 2px; height: 34px; }
+#crosshair::after { top: 16px; left: 0; height: 2px; width: 34px; }
+
 #toast {
   position: absolute;
   left: 50%;
@@ -194,3 +214,4 @@ details ul { padding-left: 18px; margin: 8px 0 0; }
   pointer-events: none;
 }
 #toast.show { opacity: 1; }
+#buildPanel .piece { padding: 9px 4px; font-size: 14px; }

@@ -152,6 +152,7 @@ function enterBuild(team = S.mode === 'local' ? 0 : S.me) {
   if (team === 0 || S.mode === 'online') S.layouts = [null, null];
   arena.clearForts();
   arena.showTrajectory(null);
+  arena.setCannonsVisible(false); // meriam ikut dibangun, jadi disembunyikan dulu
   builder.start(team, S.drafts[team] || []);
   if (!S.ar) setBuildCamera(team);
   show('hud');
@@ -162,6 +163,7 @@ function readyToFight() {
   if (S.phase !== 'build') return;
   const team = builder.team;
   const layout = builder.items.map((i) => structuredClone(i));
+  if (!layout.some((i) => i.kind === 'cannon')) return toast('Taruh meriammu dulu.');
   const test = testLayout(layout);
   if (!test.ok) return toast(test.reason);
 
@@ -404,10 +406,11 @@ function refreshBuildPanel() {
   $('cntCube').textContent = builder.remaining('cube');
   $('cntPlank').textContent = builder.remaining('plank');
   $('cntKing').textContent = builder.remaining('king');
+  $('cntCannon').textContent = builder.remaining('cannon');
   for (const b of document.querySelectorAll('.piece')) b.classList.toggle('active', b.dataset.kind === builder.kind);
   $('rotBtn').disabled = builder.kind !== 'plank';
   $('undoBtn').disabled = $('clearBtn').disabled = builder.items.length === 0;
-  $('readyBtn').disabled = builder.remaining('king') > 0;
+  $('readyBtn').disabled = builder.remaining('king') > 0 || builder.remaining('cannon') > 0;
 }
 
 for (const b of document.querySelectorAll('.piece')) b.addEventListener('click', () => builder.setKind(b.dataset.kind));
@@ -423,6 +426,7 @@ addEventListener('keydown', (e) => {
   if (e.key === '1') builder.setKind('cube');
   if (e.key === '2') builder.setKind('plank');
   if (e.key === '3') builder.setKind('king');
+  if (e.key === '4') builder.setKind('cannon');
 });
 
 // klik (bukan seret) di kanvas = taruh balok; seret tetap untuk memutar kamera
@@ -537,10 +541,13 @@ async function startAR() {
 
   $('arBtn').classList.add('hidden');
   $('replaceBtn').classList.remove('hidden');
+  $('aimModeBtn').classList.remove('hidden');
+  $('gestureLayer').classList.remove('hidden');
   hint('Arahkan kamera ke meja, lalu tap untuk menaruh arena.');
 }
 
 function onXRSelect() {
+  if (gesture || performance.now() - lastMultiTouch < 400) return; // bagian dari gestur dua jari
   if (!placed) return placeArena();
   // setelah arena ditaruh, tap di fase membangun menaruh balok di titik yang ditunjuk
   if (S.phase === 'build') {
@@ -558,6 +565,7 @@ function placeArena() {
   arena.root.position.copy(pos);
   arena.root.rotation.set(0, angle, 0);
   arena.root.scale.setScalar(AR_SCALE);
+  setShadowScale(AR_SCALE);
   arena.root.visible = true;
   reticle.visible = false;
   placed = true;
@@ -579,9 +587,86 @@ function endAR() {
   if (S.phase === 'build') setBuildCamera(S.turn);
   else setViewCamera(viewTeam());
   $('replaceBtn').classList.add('hidden');
+  $('aimModeBtn').classList.add('hidden');
+  $('gestureLayer').classList.add('hidden');
+  $('crosshair').classList.add('hidden');
   hint(null);
   updateArButton();
 }
+
+// ---------- AR: bidik dengan HP ----------
+// Tanda + di tengah layar menunjuk sasaran; arah meriam otomatis mengikuti titik itu.
+S.phoneAim = true;
+$('aimModeBtn').addEventListener('click', () => {
+  S.phoneAim = !S.phoneAim;
+  $('aimModeBtn').textContent = S.phoneAim ? 'Bidik: HP' : 'Bidik: Slider';
+  refreshHud();
+});
+
+const aimRay = new THREE.Raycaster();
+function phoneAimStep() {
+  const active = S.ar && placed && S.phoneAim && S.phase === 'aim' && myTurn();
+  $('crosshair').classList.toggle('hidden', !active);
+  $('yaw').disabled = active || !(S.phase === 'aim' && myTurn());
+  if (!active) return;
+
+  const m = renderer.xr.getCamera().matrixWorld;
+  const origin = new THREE.Vector3().setFromMatrixPosition(m);
+  const dir = new THREE.Vector3(0, 0, -1).transformDirection(m);
+  aimRay.set(origin, dir);
+  const targets = [...arena.boardMeshes, ...arena.entities.filter((e) => !e.gone).map((e) => e.mesh)];
+  const hit = aimRay.intersectObjects(targets, false)[0];
+  if (!hit) return;
+
+  const p = arena.root.worldToLocal(hit.point.clone());
+  const c = arena.cannons[S.turn].group.position;
+  const dx = p.x - c.x;
+  const dz = p.z - c.z;
+  // kebalikan dari Arena.aimDir: tim 0 menghadap -z, tim 1 menghadap +z
+  const yawRad = S.turn === 0 ? Math.atan2(dx, -dz) : Math.atan2(-dx, dz);
+  const yaw = Math.round(Math.max(-60, Math.min(60, (yawRad * 180) / Math.PI)));
+  const aim = S.aims[S.turn];
+  if (aim.yaw === yaw) return;
+  aim.yaw = yaw;
+  $('yaw').value = yaw;
+  updateOutputs();
+  arena.setAim(S.turn, aim);
+  arena.showTrajectory(S.turn, aim);
+  if (S.mode === 'online' && performance.now() - lastAimSent > 80) {
+    lastAimSent = performance.now();
+    net.send({ type: 'aim', team: S.me, aim: { ...aim } });
+  }
+}
+
+// ---------- AR: gestur dua jari ----------
+// Cubit untuk mengubah ukuran arena, putar dua jari untuk memutarnya.
+let gesture = null;
+let lastMultiTouch = 0;
+const touchInfo = (t) => {
+  const [a, b] = [t[0], t[1]];
+  return { dist: Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY), angle: Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX) };
+};
+const gl = $('gestureLayer');
+gl.addEventListener('touchstart', (e) => {
+  if (e.touches.length === 2 && placed) {
+    gesture = { ...touchInfo(e.touches), scale: arena.root.scale.x, rot: arena.root.rotation.y };
+    lastMultiTouch = performance.now();
+  }
+});
+gl.addEventListener('touchmove', (e) => {
+  if (!gesture || e.touches.length !== 2) return;
+  e.preventDefault();
+  const now = touchInfo(e.touches);
+  const scale = Math.min(AR_SCALE * 3, Math.max(AR_SCALE * 0.4, gesture.scale * (now.dist / gesture.dist)));
+  arena.root.scale.setScalar(scale);
+  arena.root.rotation.y = gesture.rot - (now.angle - gesture.angle);
+  setShadowScale(scale);
+  lastMultiTouch = performance.now();
+}, { passive: false });
+gl.addEventListener('touchend', (e) => {
+  if (gesture) lastMultiTouch = performance.now();
+  if (e.touches.length < 2) gesture = null;
+});
 
 function hint(text) {
   $('hint').textContent = text || '';
@@ -605,7 +690,8 @@ renderer.setAnimationLoop((_, frame) => {
       reticle.visible = false;
     }
   }
-  if (!S.ar) controls.update();
+  if (S.ar) phoneAimStep();
+  else controls.update();
   renderer.render(scene, camera);
 });
 

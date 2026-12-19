@@ -17,6 +17,8 @@
 </head>
 <body>
   <div id="ui">
+    <div id="gestureLayer" class="hidden"></div>
+    <div id="crosshair" class="hidden"></div>
     <section id="menu" class="screen">
       <div class="card">
         <h1>Perang Gelas <span class="tag">AR</span></h1>
@@ -30,11 +32,13 @@
         <details>
           <summary>Cara main</summary>
           <ul>
-            <li>Bangun bentengmu dulu: klik papan di sisimu untuk menaruh balok, papan, dan raja.</li>
+            <li>Bangun bentengmu dulu: klik papan di sisimu untuk menaruh balok, papan, raja, dan meriam.</li>
             <li>Setelah kedua benteng siap, pemain bergantian menembak.</li>
             <li>Atur <b>arah</b>, <b>sudut</b>, dan <b>kekuatan</b>, lalu tekan <b>TEMBAK</b>.</li>
             <li>Raja kalah kalau jatuh dari tempatnya, terguling, atau jatuh dari meja.</li>
-            <li>Di HP Android dengan ARCore, tekan <b>Mode AR</b> lalu tap meja untuk menaruh arena.</li>
+            <li>Di HP Android dengan ARCore, tekan <b>Mode AR</b> lalu tap meja untuk menaruh arena.
+              Cubit dua jari untuk mengubah ukuran, putar dua jari untuk memutar arena.
+              Saat giliranmu, arahkan tanda + ke sasaran untuk membidik.</li>
           </ul>
         </details>
       </div>
@@ -58,10 +62,11 @@
       <div id="hudButtons">
         <button id="arBtn" class="hidden">Mode AR</button>
         <button id="replaceBtn" class="hidden">Pindah Arena</button>
+        <button id="aimModeBtn" class="hidden">Bidik: HP</button>
         <button id="exitBtn">Keluar</button>
       </div>
       <div id="controls">
-        <label>Arah <input type="range" id="yaw" min="-35" max="35" step="1" value="0"><output id="yawOut"></output></label>
+        <label>Arah <input type="range" id="yaw" min="-60" max="60" step="1" value="0"><output id="yawOut"></output></label>
         <label>Sudut <input type="range" id="pitch" min="10" max="75" step="1" value="45"><output id="pitchOut"></output></label>
         <label>Kekuatan <input type="range" id="power" min="8" max="24" step="0.1" value="11"><output id="powerOut"></output></label>
         <button id="fireBtn" class="primary">TEMBAK!</button>
@@ -71,6 +76,7 @@
           <button data-kind="cube" class="piece">Balok <b id="cntCube"></b></button>
           <button data-kind="plank" class="piece">Papan <b id="cntPlank"></b></button>
           <button data-kind="king" class="piece">Raja <b id="cntKing"></b></button>
+          <button data-kind="cannon" class="piece">Meriam <b id="cntCannon"></b></button>
         </div>
         <div class="tools">
           <button id="rotBtn">Putar (R)</button>

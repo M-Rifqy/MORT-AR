@@ -107,15 +107,21 @@ export class Builder {
 
     // cari permukaan tertinggi di bawah tapak balok baru
     let base = 0;
+    let blocked = false;
     for (const it of this.items) {
       const [ix, iy, iz] = it.p;
       const [jx, jy, jz] = halfExtents(it.kind, it.r);
-      if (Math.abs(ix - x) < hx + jx - EPS && Math.abs(iz - z) < hz + jz - EPS) base = Math.max(base, iy + jy);
+      if (Math.abs(ix - x) < hx + jx - EPS && Math.abs(iz - z) < hz + jz - EPS) {
+        base = Math.max(base, iy + jy);
+        // meriam tidak boleh ditumpuki, dan meriam harus di papan yang kosong
+        if (it.kind === 'cannon' || this.kind === 'cannon') blocked = true;
+      }
     }
-    const item = { kind: this.kind, p: [x, base + hy, z], r };
+    const y = this.kind === 'cannon' ? 0 : base + hy;
+    const item = { kind: this.kind, p: [x, y, z], r };
     const inZone =
       Math.abs(x) + hx <= BUILD_ZONE.x + EPS && z - hz >= BUILD_ZONE.zMin - EPS && z + hz <= BUILD_ZONE.zMax + EPS;
-    const valid = inZone && base + 2 * hy <= BUILD_ZONE.maxHeight && this.remaining(this.kind) > 0;
+    const valid = inZone && !blocked && base + 2 * hy <= BUILD_ZONE.maxHeight && this.remaining(this.kind) > 0;
     return { item, valid };
   }
 
