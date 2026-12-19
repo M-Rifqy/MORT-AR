@@ -16,21 +16,31 @@ Buka `http://localhost:5190`. Tanpa HP AR pun bisa dimainkan (tampilan 3D biasa,
 
 ## Deploy (mort-ar.mrifqy.com)
 
-Game (folder `public/`) di-hosting di **Vercel**, sedangkan server room online di **Deno Deploy**
-(`server-deno.ts`), karena Vercel tidak bisa menjalankan server WebSocket. Keduanya gratis tanpa kartu.
+Game (folder `public/`) di-hosting di **Vercel**, sedangkan server room online di **Cloudflare Workers**
+(folder `cloudflare/`), karena Vercel tidak bisa menjalankan server WebSocket. Keduanya gratis tanpa kartu.
 
-### 1. Server online di Deno Deploy
+### 1. Server online di Cloudflare Workers
 
-1. Login ke Deno Deploy dengan akun GitHub, lalu buat project/app baru dari repo `MORT-AR`.
-2. Pilih **entrypoint** `server-deno.ts`, tanpa build command, lalu deploy.
-3. Buka alamat yang diberikan. Kalau muncul tulisan "Server room Perang Gelas AR (MORT-AR) jalan.",
-   server sudah hidup. Masukkan alamat itu ke `ONLINE_SERVER` di `public/js/config.js`, lalu push.
+1. Daftar akun gratis di [cloudflare.com](https://dash.cloudflare.com/sign-up) (tanpa kartu).
+2. Di terminal:
 
-`server-deno.ts` memakai protokol yang sama dengan `server.js`. Kalau Deno Deploy menjalankan beberapa
-salinan server sekaligus, room tetap tersambung lewat `BroadcastChannel`.
+   ```powershell
+   cd cloudflare
+   npx wrangler login
+   npx wrangler deploy
+   ```
 
-Uji lokal server Deno: `npx deno run --allow-net server-deno.ts` (port 8000), lalu buka
-`http://localhost:5190/?server=http://localhost:8000`.
+   `wrangler login` membuka browser untuk mengizinkan akses ke akun Cloudflare-mu.
+3. `wrangler deploy` mencetak alamat seperti `https://mort-ar-server.<akunmu>.workers.dev`.
+   Buka alamat itu: kalau muncul "Server room Perang Gelas AR (MORT-AR) jalan.", server sudah hidup.
+4. Masukkan alamat itu ke `ONLINE_SERVER` di `public/js/config.js`, lalu push.
+
+Worker memakai satu Durable Object (berbasis SQLite, tersedia di paket gratis) dengan WebSocket
+Hibernation. Protokol pesannya sama dengan `server.js`. Untuk deploy ulang setelah mengubah
+`cloudflare/src/index.js`, jalankan lagi `npx wrangler deploy`.
+
+Uji lokal: `cd cloudflare` lalu `npx wrangler dev --port 8787`, kemudian buka
+`http://localhost:5190/?server=http://127.0.0.1:8787`.
 
 ### 2. Game di Vercel
 
@@ -115,10 +125,10 @@ public/index.html  UI dan import map (Three.js, cannon-es dari CDN)
 public/js/main.js  alur game, UI, AR (hit-test, penempatan arena)
 public/js/world.js arena, benteng, meriam, fisika, snapshot, uji stabilitas benteng
 public/js/builder.js editor benteng (ghost, tumpuk, putar, undo)
-public/js/net.js   klien WebSocket (server lokal atau server Deno Deploy)
+public/js/net.js   klien WebSocket (server lokal atau Cloudflare Worker)
 public/js/config.js alamat server online untuk versi yang di-hosting
 vercel.json        pengaturan Vercel
-server-deno.ts     server room untuk Deno Deploy (protokol sama dengan server.js)
+cloudflare/        Cloudflare Worker + Durable Object untuk room online (protokol sama dengan server.js)
 ```
 
 ## Ide lanjutan

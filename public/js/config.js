@@ -1,5 +1,5 @@
-// Alamat server room online (server-deno.ts di Deno Deploy) untuk versi yang di-hosting (Vercel).
-// Ganti dengan alamat yang diberikan Deno Deploy setelah deploy.
+// Alamat server room online (Cloudflare Worker di folder cloudflare/) untuk versi yang di-hosting (Vercel).
+// Ganti dengan alamat yang dicetak `npx wrangler deploy`, misalnya https://mort-ar-server.<akunmu>.workers.dev
 // Saat dijalankan lokal (npm start, localhost atau IP jaringan lokal), game memakai server di host yang sama.
 // Untuk uji coba, server bisa dipaksa lewat URL: ?server=https://alamat-server
-export const ONLINE_SERVER = 'https://mort-ar-server.deno.dev';
+export const ONLINE_SERVER = 'https://mort-ar-server.workers.dev';

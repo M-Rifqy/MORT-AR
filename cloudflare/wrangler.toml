@@ -1,0 +1,14 @@
+# Cloudflare Worker untuk server room online.
+# Deploy:  cd cloudflare  ->  npx wrangler login  ->  npx wrangler deploy
+name = "mort-ar-server"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+[[durable_objects.bindings]]
+name = "LOBBY"
+class_name = "Lobby"
+
+# Paket gratis hanya mendukung Durable Object berbasis SQLite.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Lobby"]
