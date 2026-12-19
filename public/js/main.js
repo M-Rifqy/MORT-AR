@@ -1,0 +1,622 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { Arena, DEFAULT_LAYOUT, TEAM_COLORS, TEAM_NAMES, testLayout } from './world.js';
+import { Builder } from './builder.js';
+import { Net } from './net.js';
+
+const AR_SCALE = 0.025; // 1 balok = 2,5 cm, arena = 30 x 60 cm
+const $ = (id) => document.getElementById(id);
+
+// ---------- Scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.xr.enabled = true;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+const BG = new THREE.Color(0x1a1d26);
+scene.background = BG;
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.01, 200);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.48;
+controls.minDistance = 8;
+controls.maxDistance = 45;
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x404050, 1.4));
+
+const arena = new Arena();
+scene.add(arena.root);
+
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.position.set(8, 20, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0005;
+arena.root.add(sun, sun.target);
+
+// meja kayu di bawah papan (hanya tampil di mode non-AR)
+const table = new THREE.Mesh(new THREE.BoxGeometry(40, 1, 50), new THREE.MeshStandardMaterial({ color: 0x5b4636, roughness: 0.85 }));
+table.position.y = -0.81;
+table.receiveShadow = true;
+arena.root.add(table);
+
+function setShadowScale(s) {
+  const c = sun.shadow.camera;
+  c.left = c.bottom = -16 * s;
+  c.right = c.top = 16 * s;
+  c.near = 0.5 * s;
+  c.far = 60 * s;
+  c.updateProjectionMatrix();
+}
+setShadowScale(1);
+
+// ---------- State ----------
+const S = {
+  mode: null, // 'local' | 'online'
+  me: 0, // tim kita di mode online
+  turn: 0,
+  phase: 'menu', // menu | lobby | build | waitBuild | aim | sim | over
+  layouts: [null, null], // benteng yang sudah siap perang
+  drafts: [null, null], // rancangan terakhir, dipakai lagi saat bangun ulang
+  starter: 0, // siapa yang menembak duluan di ronde berikutnya
+  aims: [
+    { yaw: 0, pitch: 45, power: 11 },
+    { yaw: 0, pitch: 45, power: 11 },
+  ],
+  room: null,
+};
+
+const myTurn = () => S.mode === 'local' || S.turn === S.me;
+const viewTeam = () => (S.mode === 'local' ? S.turn : S.me);
+
+// ---------- Network ----------
+const net = new Net(onNet);
+let lastAimSent = 0;
+
+function onNet(msg) {
+  switch (msg.type) {
+    case 'created':
+      S.room = msg.room;
+      S.me = 0;
+      $('roomCode').textContent = msg.room;
+      show('lobby');
+      break;
+    case 'joined':
+      S.room = msg.room;
+      S.me = 1;
+      break;
+    case 'start':
+      startGame('online');
+      break;
+    case 'layout':
+      S.layouts[msg.team] = msg.layout;
+      if (S.phase === 'build') toast('Lawan sudah siap perang!');
+      maybeStartBattle();
+      break;
+    case 'rebuild':
+      if (S.mode === 'online') enterBuild();
+      break;
+    case 'reset':
+      resetRound(msg.starter);
+      arena.applySnapshot(msg.snap);
+      arena.recordKingStart();
+      break;
+    case 'aim':
+      if (msg.team !== S.me) {
+        S.aims[msg.team] = msg.aim;
+        arena.setAim(msg.team, msg.aim);
+      }
+      break;
+    case 'shot':
+      S.aims[msg.team] = msg.aim;
+      shoot(msg.team, msg.aim);
+      break;
+    case 'sync':
+      if (S.phase === 'sim') {
+        arena.applySnapshot(msg.snap);
+        finishTurn();
+      }
+      break;
+    case 'error':
+      toast(msg.message);
+      break;
+    case 'peer-left':
+    case 'disconnected':
+      if (S.mode === 'online') {
+        toast(msg.type === 'peer-left' ? 'Lawan keluar dari room.' : 'Koneksi ke server putus.');
+        backToMenu();
+      }
+      break;
+  }
+}
+
+// ---------- Alur game ----------
+function startGame(mode) {
+  S.mode = mode;
+  S.drafts = [null, null];
+  S.starter = 0;
+  enterBuild();
+  updateArButton();
+}
+
+// ---------- Fase membangun ----------
+// Lokal: Biru membangun dulu, lalu Merah. Online: kedua pemain membangun bersamaan, tanpa melihat benteng lawan.
+function enterBuild(team = S.mode === 'local' ? 0 : S.me) {
+  S.phase = 'build';
+  S.turn = team;
+  if (team === 0 || S.mode === 'online') S.layouts = [null, null];
+  arena.clearForts();
+  arena.showTrajectory(null);
+  builder.start(team, S.drafts[team] || []);
+  if (!S.ar) setBuildCamera(team);
+  show('hud');
+  refreshHud();
+}
+
+function readyToFight() {
+  if (S.phase !== 'build') return;
+  const team = builder.team;
+  const layout = builder.items.map((i) => structuredClone(i));
+  const test = testLayout(layout);
+  if (!test.ok) return toast(test.reason);
+
+  S.drafts[team] = layout;
+  S.layouts[team] = layout;
+  builder.stop();
+  if (S.mode === 'local') {
+    if (team === 0) enterBuild(1);
+    else startBattle();
+    return;
+  }
+  net.send({ type: 'layout', team, layout });
+  S.phase = 'waitBuild';
+  refreshHud();
+  maybeStartBattle();
+}
+
+function maybeStartBattle() {
+  if (S.phase === 'waitBuild' && S.layouts[0] && S.layouts[1]) startBattle();
+}
+
+function startBattle() {
+  builder.stop();
+  arena.setLayouts(S.layouts);
+  resetRound(S.starter);
+  // pemain Biru menjadi acuan posisi awal balok
+  if (S.mode === 'online' && S.me === 0) net.send({ type: 'reset', starter: S.starter, snap: arena.snapshot() });
+}
+
+function resetRound(starter) {
+  arena.reset();
+  S.turn = starter;
+  S.phase = 'aim';
+  S.aims = [
+    { yaw: 0, pitch: 45, power: 11 },
+    { yaw: 0, pitch: 45, power: 11 },
+  ];
+  arena.setAim(0, S.aims[0]);
+  arena.setAim(1, S.aims[1]);
+  if (!S.ar) setViewCamera(viewTeam());
+  show('hud');
+  refreshHud();
+}
+
+function shoot(team, aim) {
+  if (S.phase !== 'aim' || team !== S.turn) return;
+  S.phase = 'sim';
+  arena.showTrajectory(null);
+  arena.fire(team, aim);
+  refreshHud();
+}
+
+arena.onSettled = () => {
+  // Penembak menentukan hasil akhir; lawan menunggu pesan 'sync'.
+  if (S.mode === 'local' || S.turn === S.me) {
+    const snap = arena.freeze();
+    if (S.mode === 'online') net.send({ type: 'sync', snap });
+    finishTurn();
+  } else {
+    $('info').textContent = 'Menyinkronkan…';
+  }
+};
+
+function finishTurn() {
+  if (S.phase !== 'sim') return;
+  const shooter = S.turn;
+  const enemy = 1 - shooter;
+  let winner = null;
+  if (arena.kingDown(enemy)) winner = shooter;
+  else if (arena.kingDown(shooter)) winner = enemy;
+
+  if (winner !== null) {
+    gameOver(winner);
+    return;
+  }
+  S.turn = enemy;
+  S.phase = 'aim';
+  if (S.mode === 'local' && !S.ar) setViewCamera(S.turn);
+  refreshHud();
+}
+
+function gameOver(winner) {
+  S.phase = 'over';
+  S.winner = winner;
+  S.starter = 1 - winner; // yang kalah menembak duluan di ronde berikutnya
+  arena.showTrajectory(null);
+  const text =
+    S.mode === 'online'
+      ? winner === S.me
+        ? 'Kamu Menang!'
+        : 'Kamu Kalah'
+      : `${TEAM_NAMES[winner]} Menang!`;
+  $('resultText').textContent = text;
+  $('resultText').style.color = '#' + new THREE.Color(TEAM_COLORS[winner]).getHexString();
+  show('gameover');
+}
+
+function backToMenu() {
+  net.close();
+  S.mode = null;
+  S.phase = 'menu';
+  if (S.ar) renderer.xr.getSession()?.end();
+  builder.stop();
+  arena.setLayouts([DEFAULT_LAYOUT, DEFAULT_LAYOUT]);
+  arena.reset();
+  arena.showTrajectory(null);
+  setViewCamera(0);
+  show('menu');
+}
+
+// ---------- UI ----------
+function show(name) {
+  for (const id of ['menu', 'lobby', 'hud', 'gameover']) $(id).classList.toggle('hidden', id !== name);
+  if (name === 'gameover') $('hud').classList.remove('hidden');
+  const building = S.phase === 'build';
+  $('buildPanel').classList.toggle('hidden', !building);
+  $('controls').classList.toggle('hidden', building || S.phase === 'waitBuild' || name === 'gameover');
+}
+
+function refreshHud() {
+  const team = S.turn;
+  const color = '#' + new THREE.Color(TEAM_COLORS[team]).getHexString();
+  show(S.phase === 'over' ? 'gameover' : 'hud');
+
+  const room = S.mode === 'online' ? `Room ${S.room} · Kamu tim ${TEAM_NAMES[S.me]}` : 'Bergantian di satu perangkat';
+  if (S.phase === 'build' || S.phase === 'waitBuild') {
+    $('turn').textContent =
+      S.phase === 'waitBuild'
+        ? 'Menunggu lawan selesai membangun…'
+        : S.mode === 'local'
+          ? `${TEAM_NAMES[team]}: bangun bentengmu`
+          : 'Bangun bentengmu';
+    $('turn').style.color = S.phase === 'waitBuild' ? '#f4f4f5' : color;
+    $('info').textContent =
+      S.phase === 'build'
+        ? S.ar
+          ? 'Tap area bentengmu untuk menaruh balok'
+          : 'Klik area bentengmu untuk menaruh balok · seret untuk memutar kamera'
+        : room;
+    refreshBuildPanel();
+    return;
+  }
+
+  let turnText;
+  if (S.mode === 'local') turnText = `Giliran ${TEAM_NAMES[team]}`;
+  else turnText = myTurn() ? 'Giliran kamu' : 'Giliran lawan…';
+  if (S.phase === 'sim') turnText = 'Bum!';
+  $('turn').textContent = turnText;
+  $('turn').style.color = S.phase === 'sim' ? '#facc15' : color;
+
+  $('info').textContent = room;
+
+  const canAim = S.phase === 'aim' && myTurn();
+  for (const id of ['yaw', 'pitch', 'power', 'fireBtn']) $(id).disabled = !canAim;
+  $('controls').classList.toggle('disabled', !canAim);
+
+  // isi slider dengan bidikan tim yang sedang giliran
+  const aim = S.aims[team];
+  $('yaw').value = aim.yaw;
+  $('pitch').value = aim.pitch;
+  $('power').value = aim.power;
+  updateOutputs();
+  arena.showTrajectory(canAim ? team : null, aim);
+}
+
+function updateOutputs() {
+  $('yawOut').textContent = `${$('yaw').value}°`;
+  $('pitchOut').textContent = `${$('pitch').value}°`;
+  $('powerOut').textContent = Number($('power').value).toFixed(1);
+}
+
+function readAim() {
+  return { yaw: Number($('yaw').value), pitch: Number($('pitch').value), power: Number($('power').value) };
+}
+
+for (const id of ['yaw', 'pitch', 'power']) {
+  $(id).addEventListener('input', () => {
+    if (S.phase !== 'aim' || !myTurn()) return;
+    const aim = readAim();
+    S.aims[S.turn] = aim;
+    arena.setAim(S.turn, aim);
+    arena.showTrajectory(S.turn, aim);
+    updateOutputs();
+    if (S.mode === 'online' && performance.now() - lastAimSent > 80) {
+      lastAimSent = performance.now();
+      net.send({ type: 'aim', team: S.me, aim });
+    }
+  });
+}
+
+$('fireBtn').addEventListener('click', () => {
+  if (S.phase !== 'aim' || !myTurn()) return;
+  const aim = readAim();
+  S.aims[S.turn] = aim;
+  if (S.mode === 'online') net.send({ type: 'shot', team: S.turn, aim });
+  shoot(S.turn, aim);
+});
+
+$('localBtn').addEventListener('click', () => startGame('local'));
+
+$('createBtn').addEventListener('click', async () => {
+  try {
+    await net.connect();
+    net.send({ type: 'create' });
+  } catch (e) {
+    toast(e.message);
+  }
+});
+
+$('joinBtn').addEventListener('click', async () => {
+  const code = $('codeInput').value.trim().toUpperCase();
+  if (code.length !== 4) return toast('Masukkan 4 huruf kode room.');
+  try {
+    await net.connect();
+    net.send({ type: 'join', room: code });
+  } catch (e) {
+    toast(e.message);
+  }
+});
+
+$('cancelBtn').addEventListener('click', backToMenu);
+$('exitBtn').addEventListener('click', backToMenu);
+$('menuBtn').addEventListener('click', backToMenu);
+
+$('againBtn').addEventListener('click', () => {
+  resetRound(S.starter);
+  if (S.mode === 'online') net.send({ type: 'reset', starter: S.starter, snap: arena.snapshot() });
+});
+
+$('rebuildBtn').addEventListener('click', () => {
+  if (S.mode === 'online') net.send({ type: 'rebuild' });
+  enterBuild();
+});
+
+// ---------- Panel membangun ----------
+const builder = new Builder(arena);
+builder.onChange = () => refreshBuildPanel();
+
+function refreshBuildPanel() {
+  $('cntCube').textContent = builder.remaining('cube');
+  $('cntPlank').textContent = builder.remaining('plank');
+  $('cntKing').textContent = builder.remaining('king');
+  for (const b of document.querySelectorAll('.piece')) b.classList.toggle('active', b.dataset.kind === builder.kind);
+  $('rotBtn').disabled = builder.kind !== 'plank';
+  $('undoBtn').disabled = $('clearBtn').disabled = builder.items.length === 0;
+  $('readyBtn').disabled = builder.remaining('king') > 0;
+}
+
+for (const b of document.querySelectorAll('.piece')) b.addEventListener('click', () => builder.setKind(b.dataset.kind));
+$('rotBtn').addEventListener('click', () => builder.rotate());
+$('undoBtn').addEventListener('click', () => builder.undo());
+$('clearBtn').addEventListener('click', () => builder.clear());
+$('defaultBtn').addEventListener('click', () => builder.loadDefault());
+$('readyBtn').addEventListener('click', readyToFight);
+addEventListener('keydown', (e) => {
+  if (S.phase !== 'build') return;
+  if (e.key === 'r' || e.key === 'R') builder.rotate();
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z') builder.undo();
+  if (e.key === '1') builder.setKind('cube');
+  if (e.key === '2') builder.setKind('plank');
+  if (e.key === '3') builder.setKind('king');
+});
+
+// klik (bukan seret) di kanvas = taruh balok; seret tetap untuk memutar kamera
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let downAt = null;
+
+function setPointer(e) {
+  pointer.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  raycaster.setFromCamera(pointer, camera);
+}
+
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  downAt = { x: e.clientX, y: e.clientY };
+});
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (S.phase !== 'build' || S.ar) return;
+  setPointer(e);
+  builder.hover(raycaster);
+});
+renderer.domElement.addEventListener('pointerleave', () => builder.hideGhost());
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (S.phase !== 'build' || S.ar || !downAt) return;
+  const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
+  downAt = null;
+  if (moved > 6) return;
+  setPointer(e);
+  if (!builder.place(raycaster)) builder.hover(raycaster);
+});
+
+let toastTimer;
+function toast(text) {
+  const el = $('toast');
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+// kamera lebih dekat ke area benteng sendiri saat membangun
+function setBuildCamera(team) {
+  const s = team === 0 ? 1 : -1;
+  camera.position.set(6 * s, 15, 21 * s);
+  controls.target.set(0, 0, 5.5 * s);
+  controls.update();
+}
+
+function setViewCamera(team) {
+  const s = team === 0 ? 1 : -1;
+  camera.position.set(9 * s, 13, 24 * s);
+  controls.target.set(0, 1, 0);
+  controls.update();
+}
+
+// ---------- AR ----------
+let hitTestSource = null;
+let placed = false;
+const reticle = new THREE.Mesh(
+  new THREE.RingGeometry(0.04, 0.05, 32).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0xfacc15 }),
+);
+reticle.matrixAutoUpdate = false;
+reticle.visible = false;
+scene.add(reticle);
+scene.add(renderer.xr.getController(0)); // arah tap layar di mode AR
+
+async function updateArButton() {
+  const ok = !!navigator.xr && (await navigator.xr.isSessionSupported('immersive-ar').catch(() => false));
+  $('arBtn').classList.toggle('hidden', !ok || S.ar);
+}
+
+$('arBtn').addEventListener('click', startAR);
+$('replaceBtn').addEventListener('click', () => {
+  placed = false;
+  arena.root.visible = false;
+  hint('Arahkan kamera ke meja, lalu tap untuk menaruh arena.');
+});
+
+// Tap pada tombol/slider tidak dihitung sebagai tap AR untuk menaruh arena.
+for (const el of document.querySelectorAll('#controls, #buildPanel, #hudButtons, .card')) {
+  el.addEventListener('beforexrselect', (e) => e.preventDefault());
+}
+
+async function startAR() {
+  let session;
+  try {
+    session = await navigator.xr.requestSession('immersive-ar', {
+      requiredFeatures: ['hit-test'],
+      optionalFeatures: ['dom-overlay'],
+      domOverlay: { root: $('ui') },
+    });
+  } catch (e) {
+    toast('AR tidak bisa dimulai di perangkat ini.');
+    console.error(e);
+    return;
+  }
+  renderer.xr.setReferenceSpaceType('local');
+  await renderer.xr.setSession(session);
+  S.ar = true;
+
+  scene.background = null;
+  table.visible = false;
+  controls.enabled = false;
+  arena.root.visible = false;
+  placed = false;
+  setShadowScale(AR_SCALE);
+
+  const viewer = await session.requestReferenceSpace('viewer');
+  hitTestSource = await session.requestHitTestSource({ space: viewer });
+  session.addEventListener('select', onXRSelect);
+  session.addEventListener('end', endAR);
+
+  $('arBtn').classList.add('hidden');
+  $('replaceBtn').classList.remove('hidden');
+  hint('Arahkan kamera ke meja, lalu tap untuk menaruh arena.');
+}
+
+function onXRSelect() {
+  if (!placed) return placeArena();
+  // setelah arena ditaruh, tap di fase membangun menaruh balok di titik yang ditunjuk
+  if (S.phase === 'build') {
+    raycaster.setFromXRController(renderer.xr.getController(0));
+    builder.place(raycaster);
+  }
+}
+
+function placeArena() {
+  if (placed || !reticle.visible) return;
+  const pos = new THREE.Vector3().setFromMatrixPosition(reticle.matrix);
+  const cam = new THREE.Vector3().setFromMatrixPosition(renderer.xr.getCamera().matrixWorld);
+  // putar arena supaya benteng kita menghadap ke pemain
+  const angle = Math.atan2(cam.x - pos.x, cam.z - pos.z) - (viewTeam() === 0 ? 0 : Math.PI);
+  arena.root.position.copy(pos);
+  arena.root.rotation.set(0, angle, 0);
+  arena.root.scale.setScalar(AR_SCALE);
+  arena.root.visible = true;
+  reticle.visible = false;
+  placed = true;
+  hint(null);
+}
+
+function endAR() {
+  S.ar = false;
+  hitTestSource = null;
+  scene.background = BG;
+  table.visible = true;
+  controls.enabled = true;
+  arena.root.position.set(0, 0, 0);
+  arena.root.rotation.set(0, 0, 0);
+  arena.root.scale.setScalar(1);
+  arena.root.visible = true;
+  reticle.visible = false;
+  setShadowScale(1);
+  if (S.phase === 'build') setBuildCamera(S.turn);
+  else setViewCamera(viewTeam());
+  $('replaceBtn').classList.add('hidden');
+  hint(null);
+  updateArButton();
+}
+
+function hint(text) {
+  $('hint').textContent = text || '';
+  $('hint').classList.toggle('hidden', !text);
+}
+
+// ---------- Loop ----------
+const clock = new THREE.Clock();
+renderer.setAnimationLoop((_, frame) => {
+  const dt = clock.getDelta();
+  arena.update(dt);
+  arena.syncMeshes();
+
+  if (frame && hitTestSource && !placed) {
+    const hits = frame.getHitTestResults(hitTestSource);
+    if (hits.length) {
+      const pose = hits[0].getPose(renderer.xr.getReferenceSpace());
+      reticle.visible = true;
+      reticle.matrix.fromArray(pose.transform.matrix);
+    } else {
+      reticle.visible = false;
+    }
+  }
+  if (!S.ar) controls.update();
+  renderer.render(scene, camera);
+});
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+setViewCamera(0);
+updateArButton();
+
+// untuk debugging dari console browser
+window.__perang = { S, arena, camera, builder };

@@ -1,0 +1,196 @@
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #1a1d26;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: #f4f4f5;
+  touch-action: none;
+}
+
+canvas { display: block; position: fixed; inset: 0; }
+
+#ui {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+#ui > * { pointer-events: auto; }
+#ui #hud { pointer-events: none; }
+#hud > * { pointer-events: auto; }
+
+.hidden { display: none !important; }
+
+.screen {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(10, 12, 18, 0.55);
+  padding: 16px;
+}
+
+.card {
+  width: min(360px, 100%);
+  background: rgba(24, 27, 36, 0.95);
+  border: 1px solid #2f3442;
+  border-radius: 16px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: center;
+}
+
+h1 { margin: 0; font-size: 28px; }
+h2 { margin: 0 0 6px; font-size: 26px; }
+.tag {
+  font-size: 14px;
+  vertical-align: middle;
+  background: #facc15;
+  color: #1a1d26;
+  border-radius: 6px;
+  padding: 2px 6px;
+}
+.sub { margin: 0 0 6px; color: #a1a1aa; font-size: 14px; }
+
+button {
+  font: inherit;
+  font-weight: 600;
+  border: 1px solid #3a4050;
+  background: #2a2f3c;
+  color: #f4f4f5;
+  border-radius: 10px;
+  padding: 11px 14px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: #343a49; }
+button:disabled { opacity: 0.4; cursor: default; }
+button.primary { background: #facc15; border-color: #facc15; color: #1a1d26; }
+button.primary:hover:not(:disabled) { background: #fde047; }
+
+.row { display: flex; gap: 8px; }
+.row input { flex: 1; min-width: 0; }
+
+input#codeInput {
+  font: inherit;
+  font-weight: 700;
+  letter-spacing: 4px;
+  text-transform: uppercase;
+  text-align: center;
+  background: #12141b;
+  color: #f4f4f5;
+  border: 1px solid #3a4050;
+  border-radius: 10px;
+  padding: 10px;
+}
+
+details { text-align: left; font-size: 14px; color: #c4c4cc; }
+summary { cursor: pointer; color: #f4f4f5; }
+details ul { padding-left: 18px; margin: 8px 0 0; }
+
+.code {
+  font-size: 44px;
+  font-weight: 800;
+  letter-spacing: 10px;
+  color: #facc15;
+}
+
+/* ---------- HUD ---------- */
+#topbar {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  background: rgba(18, 20, 27, 0.8);
+  border-radius: 12px;
+  padding: 8px 16px;
+  text-align: center;
+}
+#turn { font-weight: 700; font-size: 17px; }
+#info { font-size: 12px; color: #a1a1aa; }
+
+#hudButtons {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#hudButtons button { padding: 7px 10px; font-size: 13px; }
+
+#hint {
+  position: absolute;
+  top: 45%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(18, 20, 27, 0.85);
+  border-radius: 12px;
+  padding: 12px 16px;
+  text-align: center;
+  max-width: 80%;
+}
+
+#controls {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  width: min(440px, calc(100% - 20px));
+  background: rgba(18, 20, 27, 0.85);
+  border-radius: 14px;
+  padding: 10px 14px;
+  display: grid;
+  gap: 6px;
+}
+#controls label {
+  display: grid;
+  grid-template-columns: 74px 1fr 44px;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+#controls output { text-align: right; font-variant-numeric: tabular-nums; color: #facc15; }
+#controls input[type="range"] { width: 100%; accent-color: #facc15; }
+#controls.disabled label { opacity: 0.45; }
+#fireBtn { margin-top: 4px; font-size: 18px; letter-spacing: 1px; }
+
+#buildPanel {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  width: min(440px, calc(100% - 20px));
+  background: rgba(18, 20, 27, 0.85);
+  border-radius: 14px;
+  padding: 10px 14px;
+  display: grid;
+  gap: 8px;
+}
+#buildPanel .pieces, #buildPanel .tools { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+#buildPanel .tools button { padding: 7px 6px; font-size: 13px; }
+#buildPanel .piece b { color: #facc15; margin-left: 4px; }
+#buildPanel .piece.active { border-color: #facc15; background: #3a3520; }
+
+#toast {
+  position: absolute;
+  left: 50%;
+  top: 90px;
+  transform: translateX(-50%);
+  background: #facc15;
+  color: #1a1d26;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 8px 14px;
+  opacity: 0;
+  transition: opacity 0.25s;
+  pointer-events: none;
+}
+#toast.show { opacity: 1; }

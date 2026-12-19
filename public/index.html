@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Perang Gelas AR</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/",
+        "cannon-es": "https://unpkg.com/cannon-es@0.20.0/dist/cannon-es.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="ui">
+    <section id="menu" class="screen">
+      <div class="card">
+        <h1>Perang Gelas <span class="tag">AR</span></h1>
+        <p class="sub">Benteng di atas meja. Tembak benteng lawan dan jatuhkan rajanya.</p>
+        <button id="localBtn" class="primary">2 Pemain di 1 HP</button>
+        <button id="createBtn">Buat Room Online</button>
+        <div class="row">
+          <input id="codeInput" maxlength="4" placeholder="KODE" autocomplete="off">
+          <button id="joinBtn">Gabung</button>
+        </div>
+        <details>
+          <summary>Cara main</summary>
+          <ul>
+            <li>Bangun bentengmu dulu: klik papan di sisimu untuk menaruh balok, papan, dan raja.</li>
+            <li>Setelah kedua benteng siap, pemain bergantian menembak.</li>
+            <li>Atur <b>arah</b>, <b>sudut</b>, dan <b>kekuatan</b>, lalu tekan <b>TEMBAK</b>.</li>
+            <li>Raja kalah kalau jatuh dari tempatnya, terguling, atau jatuh dari meja.</li>
+            <li>Di HP Android dengan ARCore, tekan <b>Mode AR</b> lalu tap meja untuk menaruh arena.</li>
+          </ul>
+        </details>
+      </div>
+    </section>
+
+    <section id="lobby" class="screen hidden">
+      <div class="card">
+        <p>Bagikan kode room ini ke lawan:</p>
+        <div id="roomCode" class="code">----</div>
+        <p class="sub">Menunggu lawan bergabung…</p>
+        <button id="cancelBtn">Batal</button>
+      </div>
+    </section>
+
+    <div id="hud" class="hidden">
+      <div id="topbar">
+        <span id="turn"></span>
+        <span id="info"></span>
+      </div>
+      <div id="hint" class="hidden"></div>
+      <div id="hudButtons">
+        <button id="arBtn" class="hidden">Mode AR</button>
+        <button id="replaceBtn" class="hidden">Pindah Arena</button>
+        <button id="exitBtn">Keluar</button>
+      </div>
+      <div id="controls">
+        <label>Arah <input type="range" id="yaw" min="-35" max="35" step="1" value="0"><output id="yawOut"></output></label>
+        <label>Sudut <input type="range" id="pitch" min="10" max="75" step="1" value="45"><output id="pitchOut"></output></label>
+        <label>Kekuatan <input type="range" id="power" min="8" max="24" step="0.1" value="11"><output id="powerOut"></output></label>
+        <button id="fireBtn" class="primary">TEMBAK!</button>
+      </div>
+      <div id="buildPanel" class="hidden">
+        <div class="pieces">
+          <button data-kind="cube" class="piece">Balok <b id="cntCube"></b></button>
+          <button data-kind="plank" class="piece">Papan <b id="cntPlank"></b></button>
+          <button data-kind="king" class="piece">Raja <b id="cntKing"></b></button>
+        </div>
+        <div class="tools">
+          <button id="rotBtn">Putar (R)</button>
+          <button id="undoBtn">Undo</button>
+          <button id="clearBtn">Kosongkan</button>
+          <button id="defaultBtn">Bawaan</button>
+        </div>
+        <button id="readyBtn" class="primary">Siap Perang!</button>
+      </div>
+    </div>
+
+    <section id="gameover" class="screen hidden">
+      <div class="card">
+        <h2 id="resultText"></h2>
+        <button id="againBtn" class="primary">Main Lagi</button>
+        <button id="rebuildBtn">Bangun Ulang Benteng</button>
+        <button id="menuBtn">Menu</button>
+      </div>
+    </section>
+
+    <div id="toast"></div>
+  </div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
