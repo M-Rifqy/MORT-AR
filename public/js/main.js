@@ -69,6 +69,8 @@ const S = {
     { yaw: 0, pitch: 45, power: 11 },
   ],
   room: null,
+  ar: false, // sesi WebXR AR sedang berjalan
+  cam: false, // Mode Kamera sedang berjalan
 };
 
 const myTurn = () => S.mode === 'local' || S.turn === S.me;
@@ -496,11 +498,27 @@ reticle.visible = false;
 scene.add(reticle);
 scene.add(renderer.xr.getController(0)); // arah tap layar di mode AR
 
+// Beberapa HP melaporkan AR didukung padahal sesi AR selalu ditolak (ARCore tidak ada).
+// Kalau AR pernah gagal dengan NotSupportedError, tombol AR disembunyikan di HP itu.
+const AR_FAILED_KEY = 'mortArFailed';
+const arKnownBroken = () => {
+  try {
+    return localStorage.getItem(AR_FAILED_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+
+let arCheck = 0;
 async function updateArButton() {
-  const ok = !!navigator.xr && (await navigator.xr.isSessionSupported('immersive-ar').catch(() => false));
-  $('arBtn').classList.toggle('hidden', !ok || S.ar);
-  camSupported = !ok && canUseCamMode();
-  $('camBtn').classList.toggle('hidden', !camSupported && !S.cam);
+  const id = ++arCheck;
+  const reported = !!navigator.xr && (await navigator.xr.isSessionSupported('immersive-ar').catch(() => false));
+  if (id !== arCheck) return; // ada pengecekan yang lebih baru
+  const ok = reported && !arKnownBroken();
+  $('arBtn').classList.toggle('hidden', !ok || S.ar || S.cam);
+  // Mode Kamera selalu tersedia di HP, karena laporan "AR didukung" tidak selalu benar
+  camSupported = canUseCamMode();
+  $('camBtn').classList.toggle('hidden', !S.cam && (!camSupported || S.ar));
   showArStatus(ok);
 }
 
@@ -513,7 +531,7 @@ function showArStatus(ok) {
   let text;
   let cls = 'warn';
   if (ok) {
-    text = 'AR siap. Mulai main, lalu tekan tombol "Mode AR" di pojok kanan atas.';
+    text = 'AR siap. Mulai main, lalu tekan tombol "Mode AR" di pojok kanan atas. Kalau AR gagal, pakai "Mode Kamera".';
     cls = 'ok';
   } else if (!window.isSecureContext) {
     text = 'AR butuh alamat HTTPS. Buka lewat https://mort-ar.mrifqy.com.';
@@ -584,7 +602,15 @@ async function startAR() {
     renderer.xr.setReferenceSpaceType('local');
     await renderer.xr.setSession(session);
   } catch (e) {
-    toast(arErrorText(e), 9000);
+    if (e?.name === 'NotSupportedError') {
+      try {
+        localStorage.setItem(AR_FAILED_KEY, '1');
+      } catch {}
+      toast('AR asli tidak didukung HP ini (ARCore tidak tersedia). Pakai tombol "Mode Kamera" sebagai gantinya.', 8000);
+      updateArButton();
+    } else {
+      toast(arErrorText(e), 9000);
+    }
     return;
   }
   S.ar = true;
