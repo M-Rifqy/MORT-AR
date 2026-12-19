@@ -212,6 +212,8 @@ details ul { padding-left: 18px; margin: 8px 0 0; }
   opacity: 0;
   transition: opacity 0.25s;
   pointer-events: none;
+  max-width: min(420px, calc(100% - 24px));
+  text-align: center;
 }
 #toast.show { opacity: 1; }
 #buildPanel .piece { padding: 9px 4px; font-size: 14px; }

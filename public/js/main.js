@@ -460,12 +460,12 @@ renderer.domElement.addEventListener('pointerup', (e) => {
 });
 
 let toastTimer;
-function toast(text) {
+function toast(text, ms = 2600) {
   const el = $('toast');
   el.textContent = text;
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  toastTimer = setTimeout(() => el.classList.remove('show'), ms);
 }
 
 // kamera lebih dekat ke area benteng sendiri saat membangun
@@ -543,21 +543,47 @@ for (const el of document.querySelectorAll('#controls, #buildPanel, #hudButtons,
   el.addEventListener('beforexrselect', (e) => e.preventDefault());
 }
 
+// Pesan yang bisa dipahami pemain untuk error WebXR yang umum.
+function arErrorText(e) {
+  const detail = `${e?.name || 'Error'}: ${e?.message || e}`;
+  if (e?.name === 'NotAllowedError' || e?.name === 'SecurityError') {
+    return `AR ditolak. Izinkan akses kamera untuk situs ini (ikon gembok di samping alamat > Izin > Kamera), lalu coba lagi. (${detail})`;
+  }
+  if (e?.name === 'NotSupportedError') {
+    return `AR tidak didukung. Pastikan "Google Play Services for AR" terpasang dan terbaru di Play Store. (${detail})`;
+  }
+  return `AR gagal dimulai. (${detail})`;
+}
+
+async function requestArSession() {
+  // Coba pengaturan lengkap dulu, lalu yang lebih longgar kalau ditolak.
+  const configs = [
+    { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay'], domOverlay: { root: $('ui') } },
+    { optionalFeatures: ['hit-test', 'dom-overlay'], domOverlay: { root: $('ui') } },
+  ];
+  let lastError;
+  for (const cfg of configs) {
+    try {
+      return await navigator.xr.requestSession('immersive-ar', cfg);
+    } catch (e) {
+      console.error('requestSession gagal', cfg, e);
+      lastError = e;
+      if (e?.name === 'NotAllowedError' || e?.name === 'SecurityError') break; // ditolak pemain: jangan dicoba ulang
+    }
+  }
+  throw lastError;
+}
+
 async function startAR() {
   let session;
   try {
-    session = await navigator.xr.requestSession('immersive-ar', {
-      requiredFeatures: ['hit-test'],
-      optionalFeatures: ['dom-overlay'],
-      domOverlay: { root: $('ui') },
-    });
+    session = await requestArSession();
+    renderer.xr.setReferenceSpaceType('local');
+    await renderer.xr.setSession(session);
   } catch (e) {
-    toast('AR tidak bisa dimulai di perangkat ini.');
-    console.error(e);
+    toast(arErrorText(e), 9000);
     return;
   }
-  renderer.xr.setReferenceSpaceType('local');
-  await renderer.xr.setSession(session);
   S.ar = true;
 
   scene.background = null;
@@ -567,8 +593,14 @@ async function startAR() {
   placed = false;
   setShadowScale(AR_SCALE);
 
-  const viewer = await session.requestReferenceSpace('viewer');
-  hitTestSource = await session.requestHitTestSource({ space: viewer });
+  try {
+    const viewer = await session.requestReferenceSpace('viewer');
+    hitTestSource = await session.requestHitTestSource({ space: viewer });
+  } catch (e) {
+    // tanpa hit-test: arena ditaruh di depan kamera saat layar di-tap
+    console.warn('hit-test tidak tersedia', e);
+    hitTestSource = null;
+  }
   session.addEventListener('select', onXRSelect);
   session.addEventListener('end', endAR);
 
@@ -576,7 +608,11 @@ async function startAR() {
   $('replaceBtn').classList.remove('hidden');
   $('aimModeBtn').classList.remove('hidden');
   $('gestureLayer').classList.remove('hidden');
-  hint('Arahkan kamera ke meja, lalu tap untuk menaruh arena.');
+  hint(
+    hitTestSource
+      ? 'Arahkan kamera ke meja, lalu tap untuk menaruh arena.'
+      : 'Deteksi meja tidak tersedia. Pegang HP di atas meja, lalu tap untuk menaruh arena di depanmu.',
+  );
 }
 
 function onXRSelect() {
@@ -590,9 +626,21 @@ function onXRSelect() {
 }
 
 function placeArena() {
-  if (placed || !reticle.visible) return;
-  const pos = new THREE.Vector3().setFromMatrixPosition(reticle.matrix);
-  const cam = new THREE.Vector3().setFromMatrixPosition(renderer.xr.getCamera().matrixWorld);
+  if (placed) return;
+  const camMatrix = renderer.xr.getCamera().matrixWorld;
+  const cam = new THREE.Vector3().setFromMatrixPosition(camMatrix);
+  let pos;
+  if (hitTestSource) {
+    if (!reticle.visible) return;
+    pos = new THREE.Vector3().setFromMatrixPosition(reticle.matrix);
+  } else {
+    // cadangan tanpa deteksi permukaan: 60 cm di depan dan 40 cm di bawah kamera
+    const fwd = new THREE.Vector3(0, 0, -1).transformDirection(camMatrix);
+    fwd.y = 0;
+    fwd.normalize();
+    pos = cam.clone().addScaledVector(fwd, 0.6);
+    pos.y -= 0.4;
+  }
   // putar arena supaya benteng kita menghadap ke pemain
   const angle = Math.atan2(cam.x - pos.x, cam.z - pos.z) - (viewTeam() === 0 ? 0 : Math.PI);
   arena.root.position.copy(pos);
