@@ -13,19 +13,23 @@ function isLocalHost(host) {
   );
 }
 
-export const usingRemoteServer = !isLocalHost(location.hostname);
+// ?server=https://alamat-server di URL halaman memaksa memakai server tertentu (untuk uji coba).
+const serverOverride = new URLSearchParams(location.search).get('server');
+
+export const usingRemoteServer = !!serverOverride || !isLocalHost(location.hostname);
+const remoteServer = serverOverride || ONLINE_SERVER;
 
 function wsUrl() {
   if (!usingRemoteServer) {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     return `${proto}://${location.host}/ws`;
   }
-  return ONLINE_SERVER.replace(/^http/, 'ws').replace(/\/$/, '') + '/ws';
+  return remoteServer.replace(/^http/, 'ws').replace(/\/$/, '') + '/ws';
 }
 
-// Server gratis di Render tidur kalau sepi; bangunkan sedini mungkin supaya room cepat siap.
+// Server yang di-hosting bisa tidur kalau sepi; bangunkan sedini mungkin supaya room cepat siap.
 export function wakeServer() {
-  if (usingRemoteServer) fetch(ONLINE_SERVER, { mode: 'no-cors' }).catch(() => {});
+  if (usingRemoteServer) fetch(remoteServer, { mode: 'no-cors' }).catch(() => {});
 }
 
 export class Net {
