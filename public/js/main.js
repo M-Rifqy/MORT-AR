@@ -498,6 +498,37 @@ scene.add(renderer.xr.getController(0)); // arah tap layar di mode AR
 async function updateArButton() {
   const ok = !!navigator.xr && (await navigator.xr.isSessionSupported('immersive-ar').catch(() => false));
   $('arBtn').classList.toggle('hidden', !ok || S.ar);
+  showArStatus(ok);
+}
+
+// Jelaskan di menu kenapa AR tersedia atau tidak, supaya pemain tahu harus berbuat apa.
+function showArStatus(ok) {
+  const ua = navigator.userAgent;
+  const isAndroid = /Android/i.test(ua);
+  const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isChrome = /Chrome\//.test(ua) && !/SamsungBrowser|EdgA|OPR|Firefox|FBAN|FBAV|Instagram|Line\/|; wv\)/i.test(ua);
+  let text;
+  let cls = 'warn';
+  if (ok) {
+    text = 'AR siap. Mulai main, lalu tekan tombol "Mode AR" di pojok kanan atas.';
+    cls = 'ok';
+  } else if (!window.isSecureContext) {
+    text = 'AR butuh alamat HTTPS. Buka lewat https://mort-ar.mrifqy.com.';
+  } else if (isIOS) {
+    text = 'AR belum bisa di iPhone/iPad (Safari belum mendukung WebXR AR). Game tetap bisa dimainkan dalam tampilan 3D.';
+  } else if (isAndroid && !isChrome) {
+    text = 'AR: buka halaman ini di aplikasi Chrome. Browser ini (Samsung Internet, browser di dalam aplikasi, dll.) belum mendukung AR.';
+  } else if (isAndroid && !navigator.xr) {
+    text = 'AR: Chrome di HP ini belum mendukung WebXR. Perbarui Chrome dari Play Store.';
+  } else if (isAndroid) {
+    text = 'AR belum tersedia di HP ini. Pasang atau perbarui "Google Play Services for AR" dari Play Store, lalu buka ulang di Chrome. Kalau tidak bisa dipasang, HP ini belum didukung ARCore.';
+  } else {
+    text = 'AR hanya tersedia di HP Android (Chrome + ARCore). Di perangkat ini game tampil dalam 3D biasa.';
+    cls = '';
+  }
+  const el = $('arStatus');
+  el.textContent = text;
+  el.className = 'ar-status ' + cls;
 }
 
 $('arBtn').addEventListener('click', startAR);

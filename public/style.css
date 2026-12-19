@@ -215,3 +215,6 @@ details ul { padding-left: 18px; margin: 8px 0 0; }
 }
 #toast.show { opacity: 1; }
 #buildPanel .piece { padding: 9px 4px; font-size: 14px; }
+.ar-status { margin: 2px 0 0; font-size: 13px; color: #a1a1aa; text-align: left; line-height: 1.4; }
+.ar-status.ok { color: #4ade80; }
+.ar-status.warn { color: #fbbf24; }
