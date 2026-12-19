@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Arena, DEFAULT_LAYOUT, TEAM_COLORS, TEAM_NAMES, testLayout } from './world.js';
 import { Builder } from './builder.js';
-import { Net } from './net.js';
+import { Net, usingRemoteServer, wakeServer } from './net.js';
 
 const AR_SCALE = 0.025; // 1 balok = 2,5 cm, arena = 30 x 60 cm
 const $ = (id) => document.getElementById(id);
@@ -366,6 +366,7 @@ $('localBtn').addEventListener('click', () => startGame('local'));
 
 $('createBtn').addEventListener('click', async () => {
   try {
+    connectingToast();
     await net.connect();
     net.send({ type: 'create' });
   } catch (e) {
@@ -377,6 +378,7 @@ $('joinBtn').addEventListener('click', async () => {
   const code = $('codeInput').value.trim().toUpperCase();
   if (code.length !== 4) return toast('Masukkan 4 huruf kode room.');
   try {
+    connectingToast();
     await net.connect();
     net.send({ type: 'join', room: code });
   } catch (e) {
@@ -701,8 +703,13 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
+function connectingToast() {
+  toast(usingRemoteServer ? 'Menghubungkan ke server… (bisa sampai 1 menit kalau server baru bangun)' : 'Menghubungkan…');
+}
+
 setViewCamera(0);
 updateArButton();
+wakeServer();
 
 // untuk debugging dari console browser
 window.__perang = { S, arena, camera, builder };

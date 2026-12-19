@@ -14,6 +14,33 @@ npm start
 
 Buka `http://localhost:5190`. Tanpa HP AR pun bisa dimainkan (tampilan 3D biasa, kamera bisa diputar dengan mouse).
 
+## Deploy (mort-ar.mrifqy.com)
+
+Game (folder `public/`) di-hosting di **Vercel**, sedangkan server room online (`server.js`) di
+**Render**, karena Vercel tidak bisa menjalankan server WebSocket.
+
+### 1. Server online di Render
+
+1. Di [render.com](https://render.com): **New > Blueprint**, lalu pilih repo `MORT-AR`.
+   Render membaca `render.yaml` dan membuat service `mort-ar-server` (plan gratis).
+2. Setelah jalan, cek alamatnya. Kalau bukan `https://mort-ar-server.onrender.com`,
+   ganti `ONLINE_SERVER` di `public/js/config.js`, lalu push.
+
+Server gratis Render tidur setelah sekitar 15 menit tanpa pemain. Game membangunkannya saat halaman
+dibuka, tapi koneksi pertama tetap bisa butuh sampai 1 menit.
+
+### 2. Game di Vercel
+
+1. Di [vercel.com](https://vercel.com): **Add New > Project**, lalu import repo `MORT-AR`.
+   Pengaturan sudah ada di `vercel.json` (tanpa build, folder `public`), jadi langsung **Deploy**.
+2. **Settings > Domains**: tambahkan `mort-ar.mrifqy.com`.
+   - Kalau DNS `mrifqy.com` dikelola Vercel, domain langsung aktif.
+   - Kalau DNS di tempat lain (registrar/Cloudflare), buat record **CNAME** `mort-ar` ke `cname.vercel-dns.com`.
+     (Di Cloudflare, matikan proxy/awan oranye untuk record ini.)
+3. Setiap push ke `main` otomatis ter-deploy ulang.
+
+Karena Vercel memakai HTTPS, mode AR langsung bisa dibuka di HP Android tanpa pengaturan tambahan.
+
 ## Mode
 
 - **2 Pemain di 1 HP**: bergantian di satu perangkat.
@@ -85,7 +112,10 @@ public/index.html  UI dan import map (Three.js, cannon-es dari CDN)
 public/js/main.js  alur game, UI, AR (hit-test, penempatan arena)
 public/js/world.js arena, benteng, meriam, fisika, snapshot, uji stabilitas benteng
 public/js/builder.js editor benteng (ghost, tumpuk, putar, undo)
-public/js/net.js   klien WebSocket
+public/js/net.js   klien WebSocket (server lokal atau server Render)
+public/js/config.js alamat server online untuk versi yang di-hosting
+vercel.json        pengaturan Vercel
+render.yaml        blueprint Render untuk server.js
 ```
 
 ## Ide lanjutan
